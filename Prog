@@ -1,0 +1,59 @@
+import requests
+import json
+import time
+import logging
+from logging.handlers import RotatingFileHandler
+
+URL = "https://portail-api-data.montpellier.fr/ngsi-ld/v1/entities?type=OffStreetParking&limit=1000"
+FICHIER_SORTIE = "parkings_montpellier.jsonl"
+FICHIER_LOG = "collecte.log"
+INTERVALLE_SECONDES = 300  # 5 minutes
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    handlers=[RotatingFileHandler(FICHIER_LOG, maxBytes=5_000_000, backupCount=3, encoding="utf-8")],
+)
+
+session = requests.Session()
+session.headers.update({"Accept": "application/json"})
+
+
+def recuperer_parkings():
+    try:
+        response = session.get(URL, timeout=15)
+        response.raise_for_status()
+        data = response.json()
+
+        releve = {"timestamp": int(time.time()), "data": data}
+
+        with open(FICHIER_SORTIE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(releve, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+        logging.info(f"Relevé réussi ({len(data)} parkings enregistrés).")
+
+    except requests.exceptions.RequestException as e:
+        logging.error(f"Erreur réseau ou API : {e}")
+    except ValueError as e:
+        logging.error(f"Réponse non JSON : {e}")
+    except OSError as e:
+        logging.error(f"Erreur d'écriture : {e}")
+    except Exception as e:
+        logging.exception(f"Erreur inattendue : {e}")
+
+
+def main():
+    logging.info(f"Démarrage de la collecte (toutes les {INTERVALLE_SECONDES} s).")
+    try:
+        while True:
+            debut = time.monotonic()
+            recuperer_parkings()
+            ecoule = time.monotonic() - debut
+            time.sleep(max(0, INTERVALLE_SECONDES - ecoule))
+    except KeyboardInterrupt:
+        logging.info("Collecte arrêtée.")
+
+
+
+if __name__ == "__main__":
+    main()
